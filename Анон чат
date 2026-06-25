@@ -1,0 +1,108 @@
+import asyncio
+from aiogram import Bot, Dispatcher, types
+from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.filters import Command
+
+TOKEN = "8973129060:AAFklCes9Kw917X0iBlCiNgzKhY4RpXqKnI"
+
+bot = Bot(token=TOKEN)
+dp = Dispatcher()
+
+waiting_users = []
+pairs = {}
+
+# 🔘 Кнопки
+menu = ReplyKeyboardMarkup(
+    keyboard=[
+        [KeyboardButton(text="🔍 Start chat")],
+        [KeyboardButton(text="⛔ Stop chat")],
+        [KeyboardButton(text="🔄 Skip")]
+    ],
+    resize_keyboard=True
+)
+
+def connect_users():
+    if len(waiting_users) >= 2:
+        u1 = waiting_users.pop(0)
+        u2 = waiting_users.pop(0)
+
+        pairs[u1] = u2
+        pairs[u2] = u1
+
+        asyncio.create_task(bot.send_message(u1, "✅ Співрозмовник знайдений!", reply_markup=menu))
+        asyncio.create_task(bot.send_message(u2, "✅ Співрозмовник знайдений!", reply_markup=menu))
+
+
+@dp.message(Command("start"))
+async def start(message: Message):
+    await message.answer(
+        "👋 Привіт! Це анонімний чат\nНатисни кнопку щоб почати 👇",
+        reply_markup=menu
+    )
+
+
+@dp.message(lambda m: m.text == "🔍 Start chat")
+async def start_chat(message: Message):
+    user_id = message.from_user.id
+
+    if user_id in pairs:
+        await message.answer("⚠️ Ти вже в чаті. Натисни Stop або Skip")
+        return
+
+    if user_id not in waiting_users:
+        waiting_users.append(user_id)
+
+    await message.answer("⏳ Шукаємо співрозмовника...")
+    connect_users()
+
+
+@dp.message(lambda m: m.text == "⛔ Stop chat")
+async def stop_chat(message: Message):
+    user_id = message.from_user.id
+
+    if user_id in pairs:
+        partner = pairs.pop(user_id)
+        pairs.pop(partner, None)
+
+        await bot.send_message(partner, "❌ Співрозмовник покинув чат")
+        await message.answer("Ти вийшов із чату", reply_markup=menu)
+
+    if user_id in waiting_users:
+        waiting_users.remove(user_id)
+
+    await message.answer("⛔ Чат зупинено")
+
+
+@dp.message(lambda m: m.text == "🔄 Skip")
+async def skip_chat(message: Message):
+    user_id = message.from_user.id
+
+    if user_id in pairs:
+        partner = pairs.pop(user_id)
+        pairs.pop(partner, None)
+
+        await bot.send_message(partner, "🔄 Співрозмовник переключився")
+
+        waiting_users.append(user_id)
+        await message.answer("🔄 Пошук нового співрозмовника...")
+        connect_users()
+    else:
+        await message.answer("Ти не в чаті")
+
+
+@dp.message()
+async def chat(message: Message):
+    user_id = message.from_user.id
+
+    if user_id in pairs:
+        partner_id = pairs[user_id]
+        await bot.send_message(partner_id, message.text)
+    else:
+        await message.answer("Натисни Start chat щоб почати")
+
+
+async def main():
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
